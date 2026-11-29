@@ -3,6 +3,10 @@
  * chats; an employment puts a role to work in one office (or in the building).
  * Names match the agents a fresh install seeds, so an existing profile maps onto
  * the catalog without a migration.
+ *
+ * "Manager" is a title, never a name. An office has one manager seat; the agent
+ * that holds it carries a unique person name of its own, so the seeded name is
+ * only a starting point.
  */
 export type RoleScope = "office" | "building";
 
@@ -26,17 +30,9 @@ export const ROLE_CATALOG: readonly Role[] = [
     scope: "building",
   },
   {
-    key: "zolly",
-    name: "Zolly",
-    title: "Manager",
-    description:
-      "The founder's manager for one office. Greets, triages each instruction, inspects the repository and records the tools it needs, writes the brief, keeps the ledger and the gate list. Writes no code.",
-    scope: "office",
-  },
-  {
     key: "office-manager",
     name: "Office Manager",
-    title: "Office Manager",
+    title: "Manager",
     description:
       "Runs one office: greets, triages each instruction, inspects the repository and records the tools it needs, writes the brief, keeps the ledger and the gate list. Writes no code.",
     scope: "office",
@@ -45,6 +41,7 @@ export const ROLE_CATALOG: readonly Role[] = [
     key: "foreman",
     name: "Foreman",
     title: "Team leader",
+    multiInstance: true,
     description: "Runs one task at a time in one office: worktree, one worker, the result, the review. Writes no code.",
     scope: "office",
   },
@@ -61,14 +58,6 @@ export const ROLE_CATALOG: readonly Role[] = [
     title: "Merge gate",
     description:
       "Reads a result and diff, runs the verification, and merges on PASS or objects. The office's only door.",
-    scope: "office",
-  },
-  {
-    key: "worker-research",
-    name: "Worker: Research",
-    multiInstance: true,
-    title: "Read-only investigator",
-    description: "Investigates and returns findings with paths and numbers. Reads only.",
     scope: "office",
   },
   {
@@ -99,4 +88,14 @@ export function roleForAgentName(name: string): Role | undefined {
 
 export function roleByKey(key: string): Role | undefined {
   return BY_KEY[key];
+}
+
+/**
+ * The one manager key. `zolly` was the pre-office spelling of this seat and is gone: an office
+ * holds one manager, and the employment's role key is `office-manager`.
+ */
+export const MANAGER_ROLE_KEYS: readonly string[] = ["office-manager"];
+
+export function isManagerRole(key: string): boolean {
+  return MANAGER_ROLE_KEYS.includes(key);
 }

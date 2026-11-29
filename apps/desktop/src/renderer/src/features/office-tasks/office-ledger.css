@@ -158,6 +158,22 @@
   white-space: nowrap;
 }
 
+/* The task kind: planning reads in the accent tone, execution in the muted one. */
+.office-ledger-kind {
+  padding: 1px 6px;
+  border-radius: var(--zollybot-radius-pill);
+  background: color-mix(in srgb, var(--zollybot-text-muted) 14%, transparent);
+  color: var(--zollybot-text-muted);
+  font-size: var(--zollybot-text-xs);
+  font-weight: var(--zollybot-weight-semibold);
+}
+
+.office-ledger-kind[data-kind="plan"],
+.office-ledger-kind[data-kind="research"] {
+  background: color-mix(in srgb, var(--zollybot-accent, var(--zollybot-text-muted)) 16%, transparent);
+  color: var(--zollybot-accent, var(--zollybot-text-muted));
+}
+
 .office-ledger-card-footer {
   display: flex;
   align-items: center;

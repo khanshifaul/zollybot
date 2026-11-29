@@ -10,6 +10,7 @@ import { discoverOffices, officeFromPath } from "../offices/office-catalog";
 import { importOfficeMemoryMarkdown } from "../offices/office-memory-import";
 import { detectOfficeProject } from "../offices/office-profile";
 import { listEmployments, listOffices, upsertEmployment, upsertOffice } from "../offices/office-store";
+import { isManagerRole } from "../offices/role-catalog";
 import type { DynamicToolCallParams } from "../protocol";
 import type { ZollyBotDatabase } from "../zollybot-database";
 import { type ZollyBotToolResponse, zollyBotToolFailure, zollyBotToolResult } from "./routine-tools";
@@ -44,6 +45,7 @@ const createOfficeTaskSchema = z.strictObject({
   title: z.string().trim().min(1).max(200),
   brief: z.string().trim().min(1).max(32_000),
   priority: z.number().int().min(0).max(100).optional(),
+  kind: z.enum(["plan", "research", "build", "verify"]).optional(),
   agentId: z.string().trim().min(1).optional(),
   roleKey: z.string().trim().min(1).optional(),
 });
@@ -130,7 +132,15 @@ export interface OfficeTools {
   list(): readonly unknown[];
   register(path: string, name: string | null, create?: boolean): { ok: boolean; office?: unknown; error?: string };
   createTask(
-    input: { officeId?: string; title: string; brief: string; priority?: number; agentId?: string; roleKey?: string },
+    input: {
+      officeId?: string;
+      title: string;
+      brief: string;
+      priority?: number;
+      kind?: "plan" | "research" | "build" | "verify";
+      agentId?: string;
+      roleKey?: string;
+    },
     actorAgentId: string,
   ): { ok: boolean; task?: unknown; assignedAgentId?: string; error?: string };
   open(id: string): unknown | null;
@@ -253,7 +263,7 @@ export function officeToolsFromDatabase(
       if (
         actorEmployment &&
         actorEmployment.scope !== "building" &&
-        !["office-manager", "foreman", "zolly"].includes(actorEmployment.roleKey)
+        !["office-manager", "foreman"].includes(actorEmployment.roleKey)
       ) {
         return { ok: false, error: "Only the Office Manager or Foreman can plan and hand off office work." };
       }
@@ -262,6 +272,7 @@ export function officeToolsFromDatabase(
         title: input.title,
         brief: input.brief,
         priority: input.priority,
+        kind: input.kind ?? null,
         createdBy: actorAgentId,
         source: "agent-plan",
       });
@@ -337,8 +348,19 @@ export function officeToolsFromDatabase(
       const task = officeTasks.get(taskId);
       if (!task) return { ok: false, error: "Office task not found." };
       const role = roleInOffice(actorAgentId, task.officeId);
-      if (role !== "foreman" && role !== "office-manager" && role !== "zolly")
+      if (role !== "foreman" && role !== "office-manager")
         return { ok: false, error: "Only the Foreman or Office Manager can assign a task." };
+      // Planning and research are the Manager's own work: a worker has no ledger rights, so a
+      // plan handed to one comes back as channel text the Manager must re-read and re-issue.
+      if (task.kind === "plan" || task.kind === "research") {
+        const assigneeRole =
+          input.roleKey ?? listEmployments(db).find((employment) => employment.agentId === input.agentId)?.roleKey;
+        if (!assigneeRole || !isManagerRole(assigneeRole))
+          return {
+            ok: false,
+            error: "Plan and research tasks belong to the office Manager; a worker or the Foreman cannot take one.",
+          };
+      }
       if (!taskHandlers) return { ok: false, error: "Office assignment is not available." };
       return taskHandlers.assign(taskId, input, actorAgentId);
     },
@@ -347,7 +369,7 @@ export function officeToolsFromDatabase(
       const task = officeTasks.get(taskId);
       if (!task) return { ok: false, error: "Office task not found." };
       const role = roleInOffice(agentId, task.officeId);
-      if (task.assignedAgentId !== agentId && role !== "foreman" && role !== "office-manager" && role !== "zolly") {
+      if (task.assignedAgentId !== agentId && role !== "foreman" && role !== "office-manager") {
         return { ok: false, error: "Only the assigned worker or the Foreman can request review." };
       }
       officeTasks.requestReview(taskId, agentId);
@@ -375,7 +397,7 @@ export function officeToolsFromDatabase(
       const task = officeTasks.get(taskId);
       if (!task) return { ok: false, error: "Office task not found." };
       const role = roleInOffice(agentId, task.officeId);
-      if (role !== "foreman" && role !== "office-manager" && role !== "zolly")
+      if (role !== "foreman" && role !== "office-manager")
         return { ok: false, error: "Only the Foreman or Office Manager can close a task." };
       officeTasks.close(taskId, agentId);
       return { ok: true };

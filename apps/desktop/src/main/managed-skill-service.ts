@@ -30,6 +30,7 @@ export const MANAGED_SKILL_SLUGS: ReadonlySet<string> = new Set([
   "zollybot-improvise",
   "zollybot-learn-from-experience",
   "zollybot-host",
+  "zollybot-health",
 ]);
 export const OWNERSHIP_MARKER = ".zollybot-managed.json";
 /** The workspace skill folders ZollyBot writes. Each provider reads at least one of them. */

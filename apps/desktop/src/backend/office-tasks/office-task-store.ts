@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import type { OfficeTaskKind } from "@zollybot/contracts/ipc-office-tasks";
 import {
   type DynamicRecord,
   databaseRow,
@@ -12,6 +13,18 @@ import type { ZollyBotDatabase } from "../zollybot-database";
 
 export type OfficeTaskStatus = "queued" | "dispatched" | "blocked" | "paused" | "done" | "failed" | "escalated";
 export type OfficeTaskGate = "review" | "human" | null;
+
+const OFFICE_TASK_KINDS: readonly string[] = ["plan", "research", "build", "verify"];
+
+export function isOfficeTaskKind(value: string): value is OfficeTaskKind {
+  return OFFICE_TASK_KINDS.includes(value);
+}
+
+/** Unknown or absent reads as no kind: an old row is a build task. */
+function parseKind(value: string | null): OfficeTaskKind | null {
+  if (value === null) return null;
+  return isOfficeTaskKind(value) ? value : null;
+}
 
 export interface OfficeTask {
   id: string;
@@ -32,9 +45,19 @@ export interface OfficeTask {
   prUrl: string | null;
   createdBy: string | null;
   source: string | null;
+  kind: OfficeTaskKind | null;
   createdAt: string;
   updatedAt: string;
 }
+
+/** The single lane for tasks with no assignee: dispatch falls back to the Foreman, then the Manager. */
+const DEFAULT_LANE = "__office_default__";
+
+/** Lanes one office runs when its row sets no value: two tasks, two worktrees, one repo. */
+export const DEFAULT_MAX_PARALLEL = 2;
+
+/** The least an office is allowed to run: a queued task must always be able to start. */
+const MIN_MAX_PARALLEL = 1;
 
 const OFFICE_TASK_STATUSES: readonly OfficeTaskStatus[] = [
   "queued",
@@ -85,6 +108,7 @@ function rowToTask(row: DynamicRecord): OfficeTask {
     prUrl: optionalStringColumn(row, "pr_url"),
     createdBy: optionalStringColumn(row, "created_by"),
     source: optionalStringColumn(row, "source"),
+    kind: parseKind(optionalStringColumn(row, "kind")),
     createdAt: requiredStringColumn(row, "created_at"),
     updatedAt: requiredStringColumn(row, "updated_at"),
   };
@@ -105,6 +129,17 @@ export class OfficeTaskStore {
     this.#db = database.connection;
     this.#onMerged = options.onMerged;
     this.#onChanged = options.onChanged;
+  }
+
+  /** The office's own lane cap, clamped so that a queued task can always start. */
+  #officeParallel(officeId: string): number | null {
+    const row = databaseRow(this.#db.prepare("SELECT max_parallel FROM offices WHERE id = ?").get(officeId));
+    if (!row) return null;
+    const value = row.max_parallel;
+    if (value === null || value === undefined) return null;
+    const parallel = Number(value);
+    if (!Number.isFinite(parallel)) return null;
+    return Math.max(MIN_MAX_PARALLEL, Math.trunc(parallel));
   }
 
   list(input: { officeId?: string; status?: OfficeTaskStatus | string } = {}): OfficeTask[] {
@@ -143,6 +178,7 @@ export class OfficeTaskStore {
     prUrl?: string | null;
     createdBy?: string | null;
     source?: string | null;
+    kind?: OfficeTaskKind | null;
   }): OfficeTask {
     const now = new Date().toISOString();
     const id = randomUUID();
@@ -167,9 +203,9 @@ export class OfficeTaskStore {
         db.prepare(
           `INSERT INTO office_tasks (
             id, office_id, title, brief, status, priority, attempts,
-            assigned_agent_id, assigned_role_key, thread_id, worktree_path, pr_url, created_by, source,
+            assigned_agent_id, assigned_role_key, thread_id, worktree_path, pr_url, created_by, source, kind,
             created_at, updated_at
-          ) VALUES (?, ?, ?, ?, 'queued', ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          ) VALUES (?, ?, ?, ?, 'queued', ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         ).run(
           id,
           input.officeId,
@@ -183,6 +219,7 @@ export class OfficeTaskStore {
           input.prUrl ?? null,
           input.createdBy ?? null,
           input.source ?? null,
+          input.kind ?? null,
           now,
           now,
         );
@@ -228,27 +265,40 @@ export class OfficeTaskStore {
     this.setStatus(id, "queued");
   }
 
-  claimNext(officeId: string, owner: string, leaseMs: number): OfficeTask | null {
+  /**
+   * Claims the next queued task for one of the office's free lanes. A lane is an assignee: two
+   * tasks run at once only when they belong to two different agents, and a task with no assignee
+   * uses the office's single default lane, because dispatch falls back to the Foreman and then
+   * the Manager. The office's own `max_parallel` caps lanes; `maxParallel` overrides it.
+   */
+  claimNext(officeId: string, owner: string, leaseMs: number, maxParallel?: number): OfficeTask | null {
     const now = new Date();
     const expires = new Date(now.getTime() + leaseMs).toISOString();
     const nowIso = now.toISOString();
+    const limit = maxParallel ?? this.#officeParallel(officeId) ?? DEFAULT_MAX_PARALLEL;
     return this.database.dispatch(`office-task:claim:${randomUUID()}`, [], (db) => {
-      // one dispatched task per office by default (spec 5: one worker per office)
-      const busy = databaseRow(
+      // A lane is an assignee. Two tasks run at once only when they belong to two different
+      // agents; a task with no assignee uses the office's one default lane, because dispatch
+      // falls back to the Foreman and then the Manager, so two of those would collide on one
+      // agent. `maxParallel` caps lanes: an office must never start N worktrees and N test runs
+      // in the same repository.
+      const running = databaseRows(
         db
-          .prepare("SELECT 1 AS ok FROM office_tasks WHERE office_id = ? AND status = 'dispatched' LIMIT 1")
-          .get(officeId),
+          .prepare("SELECT assigned_agent_id FROM office_tasks WHERE office_id = ? AND status = 'dispatched'")
+          .all(officeId),
       );
-      if (busy) return null;
-      const row = databaseRow(
+      if (running.length >= limit) return null;
+      const busy = new Set(running.map((row) => optionalStringColumn(row, "assigned_agent_id") ?? DEFAULT_LANE));
+      const queued = databaseRows(
         db
           .prepare(
-            "SELECT id FROM office_tasks WHERE office_id = ? AND status = 'queued' ORDER BY priority DESC, created_at LIMIT 1",
+            "SELECT id, assigned_agent_id FROM office_tasks WHERE office_id = ? AND status = 'queued' ORDER BY priority DESC, created_at",
           )
-          .get(officeId),
+          .all(officeId),
       );
-      if (!row) return null;
-      const taskId = parseTaskId(row);
+      const next = queued.find((row) => !busy.has(optionalStringColumn(row, "assigned_agent_id") ?? DEFAULT_LANE));
+      if (!next) return null;
+      const taskId = parseTaskId(next);
       db.prepare(
         "UPDATE office_tasks SET status='dispatched', lease_owner=?, lease_expires_at=?, attempts=attempts+1, updated_at=? WHERE id=? AND status='queued'",
       ).run(owner, expires, nowIso, taskId);

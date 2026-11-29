@@ -1,4 +1,4 @@
-import type { OfficeTask, OfficeTaskStatus } from "@zollybot/contracts/ipc-office-tasks";
+import type { OfficeTask, OfficeTaskKind, OfficeTaskStatus } from "@zollybot/contracts/ipc-office-tasks";
 import { BookOpen, Button } from "@zollybot/ui";
 import { useText } from "@zollybot/ui/text";
 import { createEffect, createSignal, createUniqueId, For, Show } from "solid-js";
@@ -12,6 +12,20 @@ type KanbanLabelKey =
   | "conversation.tasks.ledger.kanban.dispatched"
   | "conversation.tasks.ledger.kanban.review"
   | "conversation.tasks.ledger.kanban.done";
+
+type KindLabelKey =
+  | "conversation.tasks.ledger.kind.plan"
+  | "conversation.tasks.ledger.kind.research"
+  | "conversation.tasks.ledger.kind.build"
+  | "conversation.tasks.ledger.kind.verify";
+
+/** An old task without a kind is a build task, which is what it always was. */
+const KIND_LABELS: Record<OfficeTaskKind, KindLabelKey> = {
+  plan: "conversation.tasks.ledger.kind.plan",
+  research: "conversation.tasks.ledger.kind.research",
+  build: "conversation.tasks.ledger.kind.build",
+  verify: "conversation.tasks.ledger.kind.verify",
+};
 
 const KANBAN: ReadonlyArray<{ key: string; labelKey: KanbanLabelKey; statuses: OfficeTaskStatus[] }> = [
   { key: "queued", labelKey: "conversation.tasks.ledger.kanban.queued", statuses: ["queued"] },
@@ -56,8 +70,12 @@ export function OfficeLedgerPage() {
     if (!id) return "—";
     return agents.agentList().find((agent) => agent.id === id)?.name ?? id;
   };
-  const assigneeName = (task: OfficeTask) =>
-    task.assignedAgentId ? agentName(task.assignedAgentId) : (task.assignedRoleKey ?? "—");
+  /** The lane a task holds: its assignee, or the office's one default lane when unassigned. */
+  const laneName = (task: OfficeTask) =>
+    task.assignedAgentId
+      ? agentName(task.assignedAgentId)
+      : (task.assignedRoleKey ?? t("conversation.tasks.ledger.laneDefault"));
+  const kindOf = (task: OfficeTask): OfficeTaskKind => task.kind ?? "build";
 
   let refreshSeq = 0;
   async function refresh(): Promise<void> {
@@ -145,7 +163,10 @@ export function OfficeLedgerPage() {
                         >
                           <span class="office-ledger-card-title">{task.title}</span>
                           <span class="office-ledger-card-meta">
-                            {assigneeName(task)}
+                            <span class="office-ledger-kind" data-kind={kindOf(task)}>
+                              {t(KIND_LABELS[kindOf(task)])}
+                            </span>
+                            {` · ${t("conversation.tasks.ledger.lane")}: ${laneName(task)}`}
                             {task.gate ? ` · ${task.gate}` : ""}
                           </span>
                           <span class="office-ledger-card-footer">

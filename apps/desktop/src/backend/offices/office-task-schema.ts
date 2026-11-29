@@ -28,7 +28,8 @@ CREATE TABLE IF NOT EXISTS office_tasks (
   worktree_path TEXT,
   pr_url TEXT,
   created_by TEXT,
-  source TEXT
+  source TEXT,
+  kind TEXT
 );
 CREATE INDEX IF NOT EXISTS office_tasks_status ON office_tasks(status, priority DESC, created_at);
 CREATE INDEX IF NOT EXISTS office_tasks_lease ON office_tasks(lease_expires_at);
@@ -38,6 +39,7 @@ CREATE TABLE IF NOT EXISTS office_task_runs (
   seat_id TEXT,
   started_at TEXT NOT NULL,
   ended_at TEXT,
+  outcome TEXT,
   exit_code INTEGER,
   log_path TEXT
 );

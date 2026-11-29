@@ -11,7 +11,8 @@ CREATE TABLE IF NOT EXISTS offices (
   remote TEXT,
   base_branch TEXT NOT NULL DEFAULT 'main',
   created_at INTEGER NOT NULL,
-  last_opened_at INTEGER
+  last_opened_at INTEGER,
+  max_parallel INTEGER
 );
 CREATE TABLE IF NOT EXISTS agent_employments (
   agent_id TEXT PRIMARY KEY REFERENCES projection_agents(agent_id) ON DELETE CASCADE,

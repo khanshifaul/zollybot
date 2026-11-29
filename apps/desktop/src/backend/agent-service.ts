@@ -283,6 +283,7 @@ import { createTaskWorktree } from "./office-tasks/worktree";
 import { OfficeMemories } from "./offices/office-memory-store";
 import { detectOfficeProject } from "./offices/office-profile";
 import {
+  isManagerEmployed,
   isRoleEmployed,
   listEmployments,
   listOffices,
@@ -291,7 +292,7 @@ import {
   UNASSIGNED_OFFICE_ID,
   upsertEmployment,
 } from "./offices/office-store";
-import { roleByKey, roleForAgentName } from "./offices/role-catalog";
+import { isManagerRole, roleByKey, roleForAgentName } from "./offices/role-catalog";
 import { OPENCODE_AGENT_CONFIG, openCodeConfigEnv } from "./opencode-config";
 import type { PasswordVault } from "./password-vault";
 import { canConfineProcesses } from "./process-confinement";
@@ -531,7 +532,7 @@ export type AgentUpdate = UpdateAgentInput & {
 };
 
 const BUTLER_DESCRIPTION =
-  "Building concierge and the owner's first agent. Learns durable preferences and keeps them current; lists, registers, and opens offices; staffs each with an Office Manager, Foreman, PR Reviewer, and the workers it needs; verifies every seat and the one office channel before reporting ready. Routes work to the right office manager. Never reads office chats or approves merge gates.";
+  "Building concierge and the owner's first agent. Learns durable preferences and keeps them current; lists, registers, and opens offices; staffs each with a Manager, Foreman, PR Reviewer, and the workers it needs; verifies every seat, the one office channel, and the Business Club before reporting ready. Routes work to the right office manager. Never reads office chats or approves merge gates.";
 /** The seeded text this build replaces. A Butler the user edited keeps its description. */
 const LEGACY_BUTLER_DESCRIPTIONS = new Set([
   "Building concierge. Lists, creates, and opens offices, and staffs each with a full roster. Learns your preferences. Never reads office chats or approves gates.",
@@ -547,13 +548,6 @@ const OFFICE_AGENTS = [
     title: "Concierge",
     seed: "butler",
     description: BUTLER_DESCRIPTION,
-  },
-  {
-    name: "Zolly",
-    title: "Manager",
-    seed: "zolly",
-    description:
-      "The founder's manager. Greets, triages each instruction, inspects the repository and records the tools it needs, writes the brief, keeps the ledger and the gate list, and hands work to the foreman. Does not write code.",
   },
   {
     name: "Foreman",
@@ -575,13 +569,6 @@ const OFFICE_AGENTS = [
     seed: "pr-reviewer",
     description:
       "Reads a task's result and diff, runs the verification, and merges on PASS or writes an OBJECTION that names what is wrong and where.",
-  },
-  {
-    name: "Worker: Research",
-    title: "Read-only investigator",
-    seed: "worker-research",
-    description:
-      "Investigates a question in the repository or on the machine and returns findings with file paths and measured numbers. Reads only; changes nothing.",
   },
   {
     name: "Worker: Build",
@@ -4111,6 +4098,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         cause: new Error(`${role.name} already holds a desk there.`),
       });
     }
+    if (!role.multiInstance && isManagerRole(role.key) && isManagerEmployed(database, officeId)) {
+      return yield* new AgentLifecycleFailed({
+        operation: "employ",
+        cause: new Error("That office already has a manager: the manager title is one seat per office."),
+      });
+    }
     const created = yield* this.#store
       .createAgent({
         name: role.name,
@@ -4144,7 +4137,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (!office) return;
     const members = this.listAgentsWithEmployment().filter((agent) => agent.officeId === officeId);
     if (members.length === 0) return;
-    const lead = members.find((agent) => agent.role === "office-manager" || agent.role === "zolly") ?? members[0];
+    const lead = members.find((agent) => agent.role === "office-manager") ?? members[0];
     if (!lead) return;
     const memberIds = members.map((agent) => agent.id);
     const channelId = `office-channel-${officeId}`;
@@ -4274,7 +4267,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const office = listOffices(this.#store.database.connection).find((entry) => entry.id === officeId);
     if (!office) return;
     const manager = this.listAgentsWithEmployment().find(
-      (agent) => agent.officeId === officeId && (agent.role === "office-manager" || agent.role === "zolly"),
+      (agent) => agent.officeId === officeId && agent.role === "office-manager",
     );
     if (manager) {
       yield* this.#ensureOfficeChannel(officeId, manager.id).pipe(Effect.catch(() => Effect.void));
@@ -5461,7 +5454,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       this.#requireNotHidden(input.agentId);
       // A person starts work with Butler or an Office Manager. The office dispatcher
       // hands work to a Foreman or a worker and marks the dispatch internal.
-      if (!options.internal && agent.role !== "butler" && agent.role !== "office-manager" && agent.role !== "zolly") {
+      if (!options.internal && agent.role !== "butler" && agent.role !== "office-manager") {
         throw new Error("Tasks can only be started with Butler or an Office Manager agent.");
       }
       // A start with files and no text takes its title from the first file.
@@ -6371,7 +6364,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if ("quiet" in event && event.quiet) return;
     if ("continues" in event && event.continues) return;
     const agent = this.listAgentsWithEmployment().find((entry) => entry.id === event.agentId);
-    if (!agent || (agent.role !== "office-manager" && agent.role !== "zolly") || !agent.officeId) return;
+    if (!agent || agent.role !== "office-manager" || !agent.officeId) return;
     // The manager's own chat is conversation; a task is a side thread.
     if (event.threadId === agent.threadId) return;
     // Channel turns already belong to the room; do not post them again.

@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { isDynamicRecord } from "@zollybot/contracts/runtime-values";
-import type { Role, RoleScope } from "./role-catalog";
+import { isManagerRole, type Role, type RoleScope } from "./role-catalog";
 
 /**
  * The building's geography, in SQLite. `offices` holds the repos; each row of
@@ -13,6 +13,8 @@ export interface OfficeRecord {
   name: string;
   remote: string | null;
   baseBranch: string;
+  /** Tasks this office may run at once, one lane per assignee. Null or absent uses the default. */
+  maxParallel?: number | null;
 }
 
 export interface EmploymentRecord {
@@ -35,34 +37,41 @@ export function primaryOfficeId(db: DatabaseSync): string | null {
 
 export function listOffices(db: DatabaseSync): OfficeRecord[] {
   const rows: unknown[] = db
-    .prepare("SELECT id, repo_path, name, remote, base_branch FROM offices ORDER BY name")
+    .prepare("SELECT id, repo_path, name, remote, base_branch, max_parallel FROM offices ORDER BY name")
     .all();
   return rows.map((row) => {
     if (!isDynamicRecord(row)) throw new Error("An office row is not a record.");
+    const maxParallel = row.max_parallel === null || row.max_parallel === undefined ? null : Number(row.max_parallel);
     return {
       id: String(row.id),
       repoPath: String(row.repo_path),
       name: String(row.name),
       remote: row.remote === null || row.remote === undefined ? null : String(row.remote),
       baseBranch: String(row.base_branch),
+      maxParallel: Number.isFinite(maxParallel) ? maxParallel : null,
     };
   });
 }
 
 export function upsertOffice(
   db: DatabaseSync,
-  office: Omit<OfficeRecord, "remote"> & { remote?: string | null; lastOpenedAt?: number | null },
+  office: Omit<OfficeRecord, "remote" | "maxParallel"> & {
+    remote?: string | null;
+    lastOpenedAt?: number | null;
+    maxParallel?: number | null;
+  },
   now = Date.now(),
 ): void {
   db.prepare(
-    `INSERT INTO offices (id, repo_path, name, remote, base_branch, created_at, last_opened_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO offices (id, repo_path, name, remote, base_branch, created_at, last_opened_at, max_parallel)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET
        repo_path = excluded.repo_path,
        name = excluded.name,
        remote = excluded.remote,
        base_branch = excluded.base_branch,
-       last_opened_at = COALESCE(excluded.last_opened_at, offices.last_opened_at)`,
+       last_opened_at = COALESCE(excluded.last_opened_at, offices.last_opened_at),
+       max_parallel = COALESCE(excluded.max_parallel, offices.max_parallel)`,
   ).run(
     office.id,
     office.repoPath,
@@ -71,6 +80,7 @@ export function upsertOffice(
     office.baseBranch,
     now,
     office.lastOpenedAt ?? null,
+    office.maxParallel ?? null,
   );
 }
 
@@ -157,4 +167,11 @@ export function syncEmployments(
 /** True when the role already holds a desk in that office. */
 export function isRoleEmployed(db: DatabaseSync, roleKey: string, officeId: string | null): boolean {
   return listEmployments(db).some((employment) => employment.roleKey === roleKey && employment.officeId === officeId);
+}
+
+/** One manager per office, whichever manager role names the seat. */
+export function isManagerEmployed(db: DatabaseSync, officeId: string | null): boolean {
+  return listEmployments(db).some(
+    (employment) => employment.officeId === officeId && isManagerRole(employment.roleKey),
+  );
 }

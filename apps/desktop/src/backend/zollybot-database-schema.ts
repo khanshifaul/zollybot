@@ -1063,6 +1063,38 @@ const MIGRATIONS: readonly ZollyBotMigration[] = [
       `);
     },
   },
+  {
+    version: 64,
+    // Two columns the code already writes but no schema ever created.
+    // `office_task_runs.outcome`: complete() sets it, so every completion threw "no such column"
+    // and a finished lane stayed `dispatched` until its lease expired. `office_tasks.kind` marks
+    // the Manager's work (plan, research) apart from a worker's (build, verify). Nullable, no
+    // rebuild, no vacuum.
+    up: (db) => {
+      for (const [table, col] of [
+        ["office_task_runs", "outcome"],
+        ["office_tasks", "kind"],
+      ] as const) {
+        const cols = db
+          .prepare(`PRAGMA table_info(${table})`)
+          .all()
+          .map((r) => (r && typeof r === "object" && "name" in r ? String(r.name) : ""));
+        if (!cols.includes(col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} TEXT`);
+      }
+    },
+  },
+  {
+    version: 65,
+    // How many tasks one office may run at once, one lane per assignee. Nullable: an office with
+    // no value uses the dispatcher default, so no existing office changes behavior on upgrade.
+    up: (db) => {
+      const cols = db
+        .prepare("PRAGMA table_info(offices)")
+        .all()
+        .map((r) => (r && typeof r === "object" && "name" in r ? String(r.name) : ""));
+      if (!cols.includes("max_parallel")) db.exec("ALTER TABLE offices ADD COLUMN max_parallel INTEGER");
+    },
+  },
 ];
 
 export const MIGRATION_VERSIONS: readonly number[] = MIGRATIONS.map((migration) => migration.version);

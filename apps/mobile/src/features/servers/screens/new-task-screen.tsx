@@ -41,11 +41,7 @@ export function NewTaskScreen() {
   const { startAgentTask } = useMobileWorkspace();
   const { agents, online, supported } = useServerTasks(serverId, { enabled: false });
   const intakeAgents = useMemo(
-    () =>
-      agents.filter(
-        (agent) =>
-          agent.officeRole === "butler" || agent.officeRole === "office-manager" || agent.officeRole === "zolly",
-      ),
+    () => agents.filter((agent) => agent.officeRole === "butler" || agent.officeRole === "office-manager"),
     [agents],
   );
   const [draft, setDraft] = useState("");

@@ -40,6 +40,12 @@ export const messages = defineMessages("mobile.app", {
   "mobile.app.ledger.kanban.review": "Review",
   "mobile.app.ledger.kanban.done": "Done",
   "mobile.app.ledger.kanban.failed": "Failed",
+  "mobile.app.ledger.kind.plan": "Plan",
+  "mobile.app.ledger.kind.research": "Research",
+  "mobile.app.ledger.kind.build": "Build",
+  "mobile.app.ledger.kind.verify": "Verify",
+  "mobile.app.ledger.lane": "Lane",
+  "mobile.app.ledger.laneDefault": "Office default",
   "mobile.app.ledger.officeFallback": "Office",
   "mobile.app.ledger.emptyOffice": "No tasks in this office.",
   "mobile.app.ledger.unsupported":

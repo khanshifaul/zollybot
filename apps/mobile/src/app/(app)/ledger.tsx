@@ -1,4 +1,4 @@
-import type { OfficeTask, OfficeTaskStatus } from "@zollybot/contracts/ipc-office-tasks";
+import type { OfficeTask, OfficeTaskKind, OfficeTaskStatus } from "@zollybot/contracts/ipc-office-tasks";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { Typography } from "heroui-native";
 import ChevronLeft from "lucide-react-native/icons/chevron-left";
@@ -30,6 +30,22 @@ type KanbanLabelKey =
   | "mobile.app.ledger.kanban.dispatched"
   | "mobile.app.ledger.kanban.review"
   | "mobile.app.ledger.kanban.done";
+
+type KindLabelKey =
+  | "mobile.app.ledger.kind.plan"
+  | "mobile.app.ledger.kind.research"
+  | "mobile.app.ledger.kind.build"
+  | "mobile.app.ledger.kind.verify";
+
+/** An old task without a kind is a build task, which is what it always was. */
+const KIND_LABELS: Record<OfficeTaskKind, KindLabelKey> = {
+  plan: "mobile.app.ledger.kind.plan",
+  research: "mobile.app.ledger.kind.research",
+  build: "mobile.app.ledger.kind.build",
+  verify: "mobile.app.ledger.kind.verify",
+};
+
+const kindOf = (task: OfficeTask): OfficeTaskKind => task.kind ?? "build";
 
 const KANBAN: ReadonlyArray<{ key: string; labelKey: KanbanLabelKey; statuses: OfficeTaskStatus[] }> = [
   { key: "queued", labelKey: "mobile.app.ledger.kanban.queued", statuses: ["queued"] },
@@ -126,6 +142,11 @@ export default function LedgerScreen() {
     if (!agentId) return null;
     return agents.find((agent) => agent.id === agentId)?.name ?? agentId;
   };
+  /** The lane a task holds: its assignee, or the office's one default lane when unassigned. */
+  const laneName = (task: OfficeTask) =>
+    task.assignedAgentId
+      ? (agentName(task.assignedAgentId) ?? t("mobile.app.ledger.laneDefault"))
+      : (task.assignedRoleKey ?? t("mobile.app.ledger.laneDefault"));
   const tasksOf = (value: string) => (payload?.tasks ?? []).filter((task) => task.officeId === value);
   const activeTasks = officeId ? tasksOf(officeId) : [];
   const goToColumn = (index: number) => {
@@ -221,7 +242,8 @@ export default function LedgerScreen() {
                           {task.title}
                         </Typography.Paragraph>
                         <Typography.Paragraph type="body-xs" className="text-muted" numberOfLines={1}>
-                          {agentName(task.assignedAgentId) ?? task.assignedRoleKey ?? "—"}
+                          {t(KIND_LABELS[kindOf(task)])}
+                          {` · ${t("mobile.app.ledger.lane")}: ${laneName(task)}`}
                           {task.gate ? ` · ${task.gate}` : ""}
                         </Typography.Paragraph>
                       </Pressable>

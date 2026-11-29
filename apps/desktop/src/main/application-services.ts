@@ -18,11 +18,7 @@ import { writeOfficeStateSnapshot } from "../backend/office-state/office-state-e
 import { runOfficeHook } from "../backend/office-tasks/office-hooks";
 import { OfficeTaskDispatcher } from "../backend/office-tasks/office-task-dispatcher";
 import { OfficeTaskStore } from "../backend/office-tasks/office-task-store";
-import {
-  collectMergedTaskWorktree,
-  createTaskWorktree,
-  sweepMergedTaskWorktrees,
-} from "../backend/office-tasks/worktree";
+import { collectMergedTaskWorktree, createTaskWorktree } from "../backend/office-tasks/worktree";
 import { discoverOffices, officeFromPath } from "../backend/offices/office-catalog";
 import { importOfficeMemoryMarkdown } from "../backend/offices/office-memory-import";
 import { OfficeMemories } from "../backend/offices/office-memory-store";
@@ -281,6 +277,7 @@ import {
   sendComputerUseHighlightPlacement,
   showMainWindow,
 } from "./main-window";
+import { startMaintenance } from "./maintenance";
 import { MANAGED_SKILL_SLUGS, ManagedSkillService } from "./managed-skill-service";
 import { McpHostSignIns } from "./mcp-host-sign-ins";
 import { McpOAuthProxySettingsFile } from "./mcp-oauth-proxy-store";
@@ -1122,8 +1119,14 @@ export async function createApplicationServices({
     store: officeTasks,
     officeIds: () => listOffices(store.database.connection).map((o) => o.id),
   });
-  // Garbage collector: drop worktrees of tasks merged before a restart.
-  sweepMergedTaskWorktrees(store.database.connection);
+  // Garbage collector: merged task worktrees, closed task history, old database copies, and a probe
+  // of the temp volume. It runs at boot and then every six hours: a boot-only sweep never reached an
+  // app that stayed open for days.
+  const stopMaintenance = startMaintenance({
+    database: store.database,
+    profileDirectory: app.getPath("userData"),
+  });
+  teardown.push(TEARDOWN_ORDER.updater, "office maintenance", stopMaintenance);
   Reflect.set(globalThis, "__zollyOfficeTaskDispatcher", officeTaskDispatcher);
   teardown.push(TEARDOWN_ORDER.updater, "office task dispatcher", () => officeTaskDispatcher.stop());
   const managedSkillSlugs = [...MANAGED_SKILL_SLUGS];
@@ -2008,8 +2011,7 @@ export async function createApplicationServices({
     const worker =
       (task.assignedAgentId ? employments.find((agent) => agent.id === task.assignedAgentId) : undefined) ??
       employments.find((agent) => agent.role === "foreman") ??
-      employments.find((agent) => agent.role === "office-manager") ??
-      employments.find((agent) => agent.role === "zolly");
+      employments.find((agent) => agent.role === "office-manager");
     if (!worker) {
       officeTasks.recordEvent(taskId, "dispatch-blocked", "dispatcher", { reason: "no-assignee" });
       return false;

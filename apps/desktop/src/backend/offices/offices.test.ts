@@ -11,8 +11,15 @@ import { runCauseEffect } from "../effect-boundary";
 import { ZollyBotDatabase } from "../zollybot-database";
 import { discoverOffices, officeFromPath } from "./office-catalog";
 import { OFFICE_SCHEMA_SQL } from "./office-schema";
-import { isRoleEmployed, listEmployments, syncEmployments, upsertEmployment, upsertOffice } from "./office-store";
-import { roleForAgentName } from "./role-catalog";
+import {
+  isManagerEmployed,
+  isRoleEmployed,
+  listEmployments,
+  syncEmployments,
+  upsertEmployment,
+  upsertOffice,
+} from "./office-store";
+import { isManagerRole, roleForAgentName } from "./role-catalog";
 
 const roots: string[] = [];
 
@@ -33,7 +40,8 @@ afterEach(async () => {
 
 describe("role catalog", () => {
   it("maps the seeded agent names to roles and scopes", () => {
-    expect(roleForAgentName("Zolly")?.key).toBe("zolly");
+    expect(roleForAgentName("Office Manager")?.key).toBe("office-manager");
+    expect(roleForAgentName("Zolly")).toBeUndefined();
     expect(roleForAgentName("Foreman")?.scope).toBe("office");
     expect(roleForAgentName("Butler")?.scope).toBe("building");
     expect(roleForAgentName("Worker: Build")?.key).toBe("worker-build");
@@ -81,7 +89,7 @@ describe("employment backfill", () => {
     const db = database();
     db.exec("INSERT INTO projection_agents VALUES ('a1', '{}'), ('a2', '{}')");
     const agents = [
-      { id: "a1", name: "Zolly" },
+      { id: "a1", name: "Office Manager" },
       { id: "a2", name: "Butler" },
     ];
 
@@ -91,7 +99,7 @@ describe("employment backfill", () => {
 
     expect(first).toEqual(listEmployments(db));
     expect(first.find((row) => row.agentId === "a1")).toMatchObject({
-      roleKey: "zolly",
+      roleKey: "office-manager",
       scope: "office",
       officeId: "unassigned",
     });
@@ -112,7 +120,7 @@ describe("employment backfill", () => {
     syncEmployments(
       db,
       [
-        { id: "a1", name: "Zolly" },
+        { id: "a1", name: "Office Manager" },
         { id: "a2", name: "Butler" },
       ],
       roleForAgentName,
@@ -121,7 +129,7 @@ describe("employment backfill", () => {
 
     const rows = listEmployments(db);
     expect(rows.find((row) => row.agentId === "a1")).toMatchObject({
-      roleKey: "zolly",
+      roleKey: "office-manager",
       scope: "office",
       officeId: "office-a",
     });
@@ -136,11 +144,11 @@ describe("employment backfill", () => {
   it("moves a provisional unassigned desk to the primary office", () => {
     const db = database();
     db.exec("INSERT INTO projection_agents VALUES ('a1', '{}')");
-    syncEmployments(db, [{ id: "a1", name: "Zolly" }], roleForAgentName, 100);
+    syncEmployments(db, [{ id: "a1", name: "Office Manager" }], roleForAgentName, 100);
     expect(listEmployments(db)[0]?.officeId).toBe("unassigned");
 
     upsertOffice(db, { id: "office-a", repoPath: "/repos/a", name: "A", baseBranch: "main" }, 200);
-    syncEmployments(db, [{ id: "a1", name: "Zolly" }], roleForAgentName, 300);
+    syncEmployments(db, [{ id: "a1", name: "Office Manager" }], roleForAgentName, 300);
 
     expect(listEmployments(db)[0]?.officeId).toBe("office-a");
     db.close();
@@ -151,9 +159,9 @@ describe("employment backfill", () => {
     db.exec("INSERT INTO projection_agents VALUES ('a1', '{}')");
     upsertOffice(db, { id: "office-a", repoPath: "/repos/a", name: "A", baseBranch: "main" }, 100);
     upsertOffice(db, { id: "office-b", repoPath: "/repos/b", name: "B", baseBranch: "main" }, 200);
-    upsertEmployment(db, { agentId: "a1", officeId: "office-b", roleKey: "zolly", scope: "office" });
+    upsertEmployment(db, { agentId: "a1", officeId: "office-b", roleKey: "office-manager", scope: "office" });
 
-    syncEmployments(db, [{ id: "a1", name: "Zolly" }], roleForAgentName, 300);
+    syncEmployments(db, [{ id: "a1", name: "Office Manager" }], roleForAgentName, 300);
 
     expect(listEmployments(db)[0]?.officeId).toBe("office-b");
     db.close();
@@ -163,11 +171,24 @@ describe("employment backfill", () => {
     const db = database();
     db.exec("INSERT INTO projection_agents VALUES ('a1', '{}')");
     upsertOffice(db, { id: "unassigned", repoPath: "", name: "Unassigned", baseBranch: "main" });
-    upsertEmployment(db, { agentId: "a1", officeId: "unassigned", roleKey: "zolly", scope: "office" });
+    upsertEmployment(db, { agentId: "a1", officeId: "unassigned", roleKey: "office-manager", scope: "office" });
 
-    expect(isRoleEmployed(db, "zolly", "unassigned")).toBe(true);
-    expect(isRoleEmployed(db, "zolly", null)).toBe(false);
+    expect(isRoleEmployed(db, "office-manager", "unassigned")).toBe(true);
+    expect(isRoleEmployed(db, "office-manager", null)).toBe(false);
     expect(isRoleEmployed(db, "worker-build", "unassigned")).toBe(false);
+    db.close();
+  });
+
+  it("counts the manager seat once per office", () => {
+    const db = database();
+    db.exec("INSERT INTO projection_agents VALUES ('a1', '{}')");
+    upsertOffice(db, { id: "office-a", repoPath: "/repos/a", name: "A", baseBranch: "main" }, 100);
+    upsertEmployment(db, { agentId: "a1", officeId: "office-a", roleKey: "office-manager", scope: "office" });
+
+    expect(isManagerEmployed(db, "office-a")).toBe(true);
+    expect(isManagerEmployed(db, "office-b")).toBe(false);
+    expect(isManagerRole("office-manager")).toBe(true);
+    expect(isManagerRole("foreman")).toBe(false);
     db.close();
   });
 

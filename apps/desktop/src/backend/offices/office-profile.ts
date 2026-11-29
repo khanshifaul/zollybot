@@ -198,7 +198,8 @@ export function detectOfficeProject(path: string, fallbackName: string): OfficeP
   if (entrypoints.length > 0 || languages.has("JavaScript/TypeScript") || languages.has("Python")) {
     suggestedRoles.push("worker-build");
   }
-  if (data.length > 0) suggestedRoles.push("worker-research");
+  // Research and planning stay with the Manager: a worker returns findings as channel text and
+  // cannot write the brief or the ledger, so a research seat only adds a relay.
   const languagesList = [...languages];
   const summary = [
     `Project: ${fallbackName}`,

@@ -1,6 +1,12 @@
 export type OfficeTaskStatus = "queued" | "dispatched" | "blocked" | "paused" | "done" | "failed" | "escalated";
 export type OfficeTaskGate = "review" | "human" | null;
 
+/**
+ * `plan` and `research` are the Manager's work; `build` and `verify` belong to a worker.
+ * The ledger refuses a plan or research task assigned to any other seat.
+ */
+export type OfficeTaskKind = "plan" | "research" | "build" | "verify";
+
 export interface OfficeTask {
   id: string;
   officeId: string;
@@ -17,6 +23,7 @@ export interface OfficeTask {
   prUrl: string | null;
   createdBy: string | null;
   source: string | null;
+  kind: OfficeTaskKind | null;
   attempts: number;
   createdAt: string;
   updatedAt: string;
@@ -44,6 +51,7 @@ export interface CreateOfficeTaskInput {
   prUrl?: string | null;
   createdBy?: string | null;
   source?: string | null;
+  kind?: OfficeTaskKind | null;
 }
 
 export interface OfficeTaskEvent {

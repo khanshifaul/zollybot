@@ -278,9 +278,7 @@ export function TasksView(props: TasksViewProps) {
   // The agent chosen last on this server stays the default, so the user does not choose it again on each visit.
   const savedAgentId = createMemo(() => readAgentSelection(TASK_AGENT_STORAGE_KEY)[props.serverId] ?? "");
   const intakeAgents = createMemo(() =>
-    props.agents.filter(
-      (agent) => agent.role === "butler" || agent.role === "office-manager" || agent.role === "zolly",
-    ),
+    props.agents.filter((agent) => agent.role === "butler" || agent.role === "office-manager"),
   );
   const agentId = () => {
     const intake = intakeAgents();

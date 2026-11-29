@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { runCauseEffect } from "../effect-boundary";
+import { upsertOffice } from "../offices/office-store";
 import { ZollyBotDatabase } from "../zollybot-database";
 import { OfficeTaskStore } from "./office-task-store";
 
@@ -45,6 +46,63 @@ describe("office task store", () => {
       .run(new Date(Date.now() - 1000).toISOString(), t.id);
     const rec = s.recoverExpiredLeases(3);
     expect(rec[0]?.status).toBe("queued");
+    d.close();
+  });
+
+  it("runs one task per assignee and holds the rest", async () => {
+    const d = await db();
+    const s = new OfficeTaskStore(d);
+    const a = s.create({ officeId: "o1", title: "A", brief: "BA", priority: 3, assignedAgentId: "foreman-1" });
+    const b = s.create({ officeId: "o1", title: "B", brief: "BB", priority: 2, assignedAgentId: "foreman-2" });
+    const c = s.create({ officeId: "o1", title: "C", brief: "BC", priority: 1, assignedAgentId: "foreman-1" });
+
+    expect(s.claimNext("o1", "w", 60_000)?.id).toBe(a.id);
+    expect(s.claimNext("o1", "w", 60_000)?.id).toBe(b.id);
+    // foreman-1 already holds a lane, so C waits; the office is also at its two-lane cap
+    expect(s.claimNext("o1", "w", 60_000)).toBeNull();
+
+    s.complete(a.id, "done");
+    expect(s.claimNext("o1", "w", 60_000)?.id).toBe(c.id);
+    d.close();
+  });
+
+  it("keeps one default lane for tasks with no assignee", async () => {
+    const d = await db();
+    const s = new OfficeTaskStore(d);
+    const a = s.create({ officeId: "o1", title: "A", brief: "BA", priority: 2 });
+    s.create({ officeId: "o1", title: "B", brief: "BB", priority: 1 });
+
+    // Dispatch falls back to the Foreman and then the Manager, so both would land on one agent.
+    expect(s.claimNext("o1", "w", 60_000)?.id).toBe(a.id);
+    expect(s.claimNext("o1", "w", 60_000)).toBeNull();
+    d.close();
+  });
+
+  it("uses the office's own lane cap", async () => {
+    const d = await db();
+    const s = new OfficeTaskStore(d);
+    upsertOffice(d.connection, { id: "o1", repoPath: "/repo", name: "R", baseBranch: "main", maxParallel: 1 });
+    const a = s.create({ officeId: "o1", title: "A", brief: "BA", priority: 2, assignedAgentId: "f1" });
+    s.create({ officeId: "o1", title: "B", brief: "BB", priority: 1, assignedAgentId: "f2" });
+
+    expect(s.claimNext("o1", "w", 60_000)?.id).toBe(a.id);
+    expect(s.claimNext("o1", "w", 60_000)).toBeNull();
+    // An explicit argument still overrides the row, for an operator or a test.
+    expect(s.claimNext("o1", "w", 60_000, 2)).not.toBeNull();
+    d.close();
+  });
+
+  it("honours a higher lane cap", async () => {
+    const d = await db();
+    const s = new OfficeTaskStore(d);
+    const a = s.create({ officeId: "o1", title: "A", brief: "BA", priority: 3, assignedAgentId: "f1" });
+    const b = s.create({ officeId: "o1", title: "B", brief: "BB", priority: 2, assignedAgentId: "f2" });
+    const c = s.create({ officeId: "o1", title: "C", brief: "BC", priority: 1, assignedAgentId: "f3" });
+
+    expect(s.claimNext("o1", "w", 60_000, 1)?.id).toBe(a.id);
+    expect(s.claimNext("o1", "w", 60_000, 1)).toBeNull();
+    expect(s.claimNext("o1", "w", 60_000, 3)?.id).toBe(b.id);
+    expect(s.claimNext("o1", "w", 60_000, 3)?.id).toBe(c.id);
     d.close();
   });
 
