@@ -1119,14 +1119,6 @@ export async function createApplicationServices({
     store: officeTasks,
     officeIds: () => listOffices(store.database.connection).map((o) => o.id),
   });
-  // Garbage collector: merged task worktrees, closed task history, old database copies, and a probe
-  // of the temp volume. It runs at boot and then every six hours: a boot-only sweep never reached an
-  // app that stayed open for days.
-  const stopMaintenance = startMaintenance({
-    database: store.database,
-    profileDirectory: app.getPath("userData"),
-  });
-  teardown.push(TEARDOWN_ORDER.updater, "office maintenance", stopMaintenance);
   Reflect.set(globalThis, "__zollyOfficeTaskDispatcher", officeTaskDispatcher);
   teardown.push(TEARDOWN_ORDER.updater, "office task dispatcher", () => officeTaskDispatcher.stop());
   const managedSkillSlugs = [...MANAGED_SKILL_SLUGS];
@@ -1992,6 +1984,32 @@ export async function createApplicationServices({
     tables,
   });
   teardown.push(TEARDOWN_ORDER.service, "the agent service", () => runCauseEffect(service.stop()));
+  // Garbage collector and machine watch: merged worktrees, closed task trails, channel snapshots,
+  // provider history, stale database copies, and a temp-directory probe. A warning goes to Butler,
+  // who can raise it in the Business Club where every office manager reads it.
+  const stopMaintenance = startMaintenance({
+    database: store.database,
+    profileDirectory: app.getPath("userData"),
+    notify: (notice) => {
+      const agents = service.listAgentsWithEmployment();
+      const butler =
+        agents.find((agent) => agent.role === "butler") ??
+        agents.find((agent) => agent.name.trim().toLowerCase() === "butler");
+      if (!butler) return;
+      void Effect.runPromise(
+        mailbox.enqueue({
+          // A scheduled notice arrives as the owner's message: the mailbox has no system sender,
+          // and Butler reads its own instructions for how to act on it.
+          sender: { kind: "user" },
+          recipientAgentIds: [butler.id],
+          text: notice.text,
+          expectsReply: false,
+          idempotencyKey: `maintenance:${notice.condition}:${new Date().toISOString().slice(0, 10)}`,
+        }),
+      ).catch((cause) => logger.warn("Could not tell Butler about this computer.", cause));
+    },
+  });
+  teardown.push(TEARDOWN_ORDER.updater, "office maintenance", stopMaintenance);
   notifyOfficeTasks = (officeId, taskId) => service.notifyOfficeTasksChanged(officeId, taskId);
   officeTaskDispatcher.setDispatch(async (taskId, officeId) => {
     const task = officeTasks.get(taskId);
