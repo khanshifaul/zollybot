@@ -147,14 +147,14 @@ function notifyAboutMachine(report: MaintenanceReport, options: MaintenanceOptio
   if (!report.tempWritable) {
     notify({
       condition: "temp-unwritable",
-      text: `ZollyBot maintenance found a problem on this computer: the temp directory cannot be written (${report.tempError ?? "unknown error"}), so builds, tests, and agent commands fail. ${numbers}. Post this in the Business Club channel, name the office whose work is affected first, and let its manager act on it. Clean only what regenerates, and report what you freed.`,
+      text: `ZollyBot maintenance found a problem on this computer: the temp directory cannot be written (${report.tempError ?? "unknown error"}), so builds, tests, and agent commands fail. ${numbers}. Post this in the Business Club channel with send_to_channel, addressed to every office manager: each one gets a task to free space in its own office — merged task worktrees, rotated logs, its own browser cache — and to answer in the channel with what it freed. Name the office that is blocked first. Clean only what regenerates; never delete the database, an agent workspace, or a repository.`,
     });
     return;
   }
   if (ratio !== null && ratio < (options.diskFreeFloor ?? 0.1)) {
     notify({
       condition: "low-disk",
-      text: `ZollyBot maintenance found a problem on this computer: storage is ${Math.round(ratio * 100)}% full. ${numbers}. Post this in the Business Club channel, name the office whose work is affected first, and let its manager act on it. Clean only what regenerates, and report what you freed.`,
+      text: `ZollyBot maintenance found a problem on this computer: storage is ${Math.round(ratio * 100)}% full. ${numbers}. Post this in the Business Club channel with send_to_channel, addressed to every office manager: each one gets a task to free space in its own office — merged task worktrees, rotated logs, its own browser cache — and to answer in the channel with what it freed. Name the office that is blocked first. Clean only what regenerates; never delete the database, an agent workspace, or a repository.`,
     });
   }
 }

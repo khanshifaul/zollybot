@@ -534,6 +534,10 @@ export type AgentUpdate = UpdateAgentInput & {
 const BUTLER_DESCRIPTION =
   "Building concierge and the owner's first agent. Learns durable preferences and keeps them current; lists, registers, and opens offices; staffs each with a Manager, Foreman, PR Reviewer, and the workers it needs; verifies every seat, the one office channel, and the Business Club before reporting ready. Routes work to the right office manager. Never reads office chats or approves merge gates.";
 /** The seeded text this build replaces. A Butler the user edited keeps its description. */
+/** The lobby's one channel. Its name is matched case-insensitively, so the club is never created twice. */
+const BUSINESS_CLUB_NAME = "Business Club";
+const BUSINESS_CLUB_ID = "business-club";
+
 const LEGACY_BUTLER_DESCRIPTIONS = new Set([
   "Building concierge. Lists, creates, and opens offices, and staffs each with a full roster. Learns your preferences. Never reads office chats or approves gates.",
   BUTLER_DESCRIPTION,
@@ -4124,6 +4128,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     upsertEmployment(database, { agentId: created.id, officeId, roleKey: role.key, scope: role.scope });
     this.#emit({ type: "agents-changed", agents: this.listAgentsWithEmployment() });
     if (officeId) yield* this.#addToOfficeChannel(officeId, created.id).pipe(Effect.catch(() => Effect.void));
+    if (isManagerRole(role.key)) yield* this.#ensureBusinessClub();
     return this.#store.list().find((agent) => agent.id === created.id) ?? created;
   });
 
@@ -4165,6 +4170,57 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           leadAgentId: stored.leadAgentId ?? draft.leadAgentId,
         };
       })
+      .pipe(Effect.catch(() => Effect.void));
+  });
+
+  /** The lobby's one channel: Butler leads it and every office manager is a member. */
+  #ensureBusinessClub = Effect.fn("AgentService.ensureBusinessClub")(function* (this: AgentService) {
+    const agents = this.listAgentsWithEmployment();
+    const butler =
+      agents.find((agent) => agent.role === "butler") ??
+      agents.find((agent) => agent.name.trim().toLowerCase() === "butler");
+    if (!butler) return;
+    const managers = agents.filter((agent) => agent.role === "office-manager" && agent.officeId);
+    const found = this.channels.store
+      .ids()
+      .map((id) => this.channels.store.get(id))
+      .find((channel) => channel.name.trim().toLowerCase() === BUSINESS_CLUB_NAME.toLowerCase());
+    const channelId = found?.id ?? BUSINESS_CLUB_ID;
+    const memberIds = [butler.id, ...managers.map((agent) => agent.id)];
+    // A club that already holds exactly these members is left alone: this runs on every hire and
+    // every office open, and each save appends a channel event.
+    if (
+      found &&
+      found.leadAgentId === butler.id &&
+      found.members.length === memberIds.length &&
+      memberIds.every((agentId) => found.members.some((member) => member.agentId === agentId))
+    )
+      return;
+    const draft: ChannelDraft = {
+      name: BUSINESS_CLUB_NAME,
+      title: BUSINESS_CLUB_NAME,
+      instructions:
+        "The building's business club. Butler heads it; every office manager is a member. A machine warning and the office work it affects are reported here, and each manager answers for its own office.",
+      members: memberIds.map((agentId) => ({ agentId })),
+      leadAgentId: butler.id,
+      isolated: false,
+    };
+    const exists = this.channels.store.exists(channelId);
+    yield* this.channels
+      .agentSave(
+        {
+          channelId,
+          operationId: `business-club-members:${memberIds.length}`,
+          agentId: butler.id,
+          create: !exists,
+        },
+        (stored) => {
+          if (!stored) return draft;
+          const ids = new Set(stored.members.map((member) => member.agentId));
+          for (const agentId of memberIds) ids.add(agentId);
+          return { ...stored, members: [...ids].map((agentId) => ({ agentId })) };
+        },
+      )
       .pipe(Effect.catch(() => Effect.void));
   });
 
@@ -4272,6 +4328,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (manager) {
       yield* this.#ensureOfficeChannel(officeId, manager.id).pipe(Effect.catch(() => Effect.void));
     }
+    yield* this.#ensureBusinessClub();
     if (options.setup === false) return;
     if (!manager) return;
     const profile = detectOfficeProject(office.repoPath, office.name);
