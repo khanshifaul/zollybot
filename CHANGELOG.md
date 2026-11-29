@@ -6,6 +6,19 @@ All notable changes to ZollyBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.67.1] - 2026-11-29
+
+### Changed
+
+- The Business Club channel is created when the first office opens, and every office manager joins it
+  automatically — including a manager hired later. Butler stays its lead, and a club that already has
+  every member is left untouched.
+
+### Fixed
+
+- A machine warning now tells Butler to post it in the Business Club addressed to every office manager,
+  so each one receives a task for its own office instead of just reading a note.
+
 ## [0.67.0] - 2026-11-29
 
 ### Added
