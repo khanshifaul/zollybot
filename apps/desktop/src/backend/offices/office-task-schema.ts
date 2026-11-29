@@ -39,9 +39,9 @@ CREATE TABLE IF NOT EXISTS office_task_runs (
   seat_id TEXT,
   started_at TEXT NOT NULL,
   ended_at TEXT,
-  outcome TEXT,
   exit_code INTEGER,
-  log_path TEXT
+  log_path TEXT,
+  outcome TEXT
 );
 CREATE TABLE IF NOT EXISTS office_approvals (
   id TEXT PRIMARY KEY,

@@ -28,7 +28,7 @@ import {
   MESSAGING_SCHEMA_SQL,
 } from "./messaging/messaging-schema";
 import { OFFICE_MEMORY_SCHEMA_SQL } from "./offices/office-memory-schema";
-import { OFFICE_SCHEMA_SQL } from "./offices/office-schema";
+import { OFFICE_SCHEMA_SQL, V59_OFFICE_SCHEMA_SQL } from "./offices/office-schema";
 import { OFFICE_TASK_SCHEMA_SQL, V60_OFFICE_TASK_SCHEMA_SQL } from "./offices/office-task-schema";
 import { ROUTINE_FLOW_SCHEMA_SQL } from "./routine-flows/routine-flow-schema";
 import { ROUTINE_RESULT_SCHEMA_SQL } from "./routine-results/routine-result-schema";
@@ -995,7 +995,7 @@ const MIGRATIONS: readonly ZollyBotMigration[] = [
     version: 59,
     // Only creates two tables and their indexes, so no foreign-key pause and no vacuum. No office or
     // employment exists before it, so both tables start empty; the backfill runs at store initialize.
-    up: (db) => db.exec(OFFICE_SCHEMA_SQL),
+    up: (db) => db.exec(V59_OFFICE_SCHEMA_SQL),
   },
   {
     version: 60,
