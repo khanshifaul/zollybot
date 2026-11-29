@@ -6,6 +6,38 @@ All notable changes to ZollyBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.66.9] - 2026-11-29
+
+### Added
+
+- An office runs two tasks at once when they belong to two different agents, one lane per
+  assignee. A repository now records how many lanes its office may use, and each office on this
+  machine is tuned for its size and structure.
+- Every ledger card shows the task's kind (Plan, Research, Build, Verify) and the lane it holds, on
+  the desktop ledger and on the mobile ledger.
+- Butler watches memory and disk with a new `zollybot-health` skill: it probes the temp directory
+  before a long setup, and cleans only what regenerates, so a full tmpfs quota surfaces as a
+  finding instead of a failed build.
+
+### Changed
+
+- Manager is the title of the office seat, and the agent that holds it carries its own one-word
+  name. Workers build and verify; planning and research stay with the Manager.
+- Cleanup now runs every six hours instead of only at startup: merged task worktrees, the event
+  trail of tasks closed more than 30 days ago, and database copies left by a manual import. A pass
+  also writes to the temp directory, so a full temp quota is reported instead of surfacing as a
+  failed build.
+
+### Removed
+
+- The legacy `Zolly` office-manager role and the `Worker: Research` role. An office manager is
+  always `office-manager`, and the ledger refuses a plan or research task assigned to a worker.
+
+### Fixed
+
+- An office task could never finish. `complete()` wrote a column that no schema created, so a
+  finished task stayed dispatched until its lease expired.
+
 ## [0.66.8] - 2026-11-28
 
 ### Added
