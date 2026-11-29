@@ -6,6 +6,24 @@ All notable changes to ZollyBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.67.0] - 2026-11-29
+
+### Added
+
+- A warning from the cleanup pass now reaches Butler, who raises it in the Business Club channel so the
+  affected office manager can act on it. One notice per condition per day, never a stream of them.
+
+### Changed
+
+- The event log keeps the newest 500 snapshots per channel and drops the rest, and provider history that
+  was abandoned for two days is removed. A pass now rewrites the database file when the freed pages are
+  worth the copy: on this machine the first pass freed 180 MB, 248 MB down to 68 MB.
+
+### Fixed
+
+- A command receipt whose event was deleted is deleted with it. An orphan receipt would have replayed a
+  stale result to a later command.
+
 ## [0.66.9] - 2026-11-29
 
 ### Added
