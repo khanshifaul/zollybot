@@ -134,29 +134,35 @@ function compactAfterPrune(database: ZollyBotDatabase): boolean {
   }
 }
 
-/** Tells Butler about a machine that will break work, once a condition and once a day. */
-function notifyAboutMachine(report: MaintenanceReport, options: MaintenanceOptions): void {
-  const notify = options.notify;
-  if (!notify) return;
+/** The notice Butler acts on, or null when the machine is fine. Pure, so a test can pin the wording. */
+export function machineNotice(report: MaintenanceReport, diskFreeFloor = 0.1): MaintenanceNotice | null {
   const free = report.tempFreeBytes;
   const total = report.tempTotalBytes;
   const ratio = free !== null && total !== null && total > 0 ? free / total : null;
   const numbers = `${free === null ? "unknown" : `${Math.round(free / 1e9)} GB`} free of ${
     total === null ? "unknown" : `${Math.round(total / 1e9)} GB`
   } in the temp directory`;
-  if (!report.tempWritable) {
-    notify({
+  const action =
+    "Post this in the Business Club channel with send_to_channel, addressed to every office manager: each one gets a task to free space in its own office — merged task worktrees, rotated logs, its own browser cache — and to answer in the channel with what it freed. Name the office that is blocked first. Clean only what regenerates; never delete the database, an agent workspace, or a repository.";
+  if (!report.tempWritable)
+    return {
       condition: "temp-unwritable",
-      text: `ZollyBot maintenance found a problem on this computer: the temp directory cannot be written (${report.tempError ?? "unknown error"}), so builds, tests, and agent commands fail. ${numbers}. Post this in the Business Club channel with send_to_channel, addressed to every office manager: each one gets a task to free space in its own office — merged task worktrees, rotated logs, its own browser cache — and to answer in the channel with what it freed. Name the office that is blocked first. Clean only what regenerates; never delete the database, an agent workspace, or a repository.`,
-    });
-    return;
-  }
-  if (ratio !== null && ratio < (options.diskFreeFloor ?? 0.1)) {
-    notify({
+      text: `ZollyBot maintenance found a problem on this computer: the temp directory cannot be written (${report.tempError ?? "unknown error"}), so builds, tests, and agent commands fail. ${numbers}. ${action}`,
+    };
+  if (ratio !== null && ratio < diskFreeFloor)
+    return {
       condition: "low-disk",
-      text: `ZollyBot maintenance found a problem on this computer: storage is ${Math.round(ratio * 100)}% full. ${numbers}. Post this in the Business Club channel with send_to_channel, addressed to every office manager: each one gets a task to free space in its own office — merged task worktrees, rotated logs, its own browser cache — and to answer in the channel with what it freed. Name the office that is blocked first. Clean only what regenerates; never delete the database, an agent workspace, or a repository.`,
-    });
-  }
+      text: `ZollyBot maintenance found a problem on this computer: storage is ${Math.round(ratio * 100)}% full. ${numbers}. ${action}`,
+    };
+  return null;
+}
+
+/** Tells Butler about a machine that will break work, once a condition and once a day. */
+function notifyAboutMachine(report: MaintenanceReport, options: MaintenanceOptions): void {
+  const notify = options.notify;
+  if (!notify) return;
+  const notice = machineNotice(report, options.diskFreeFloor);
+  if (notice) notify(notice);
 }
 
 /** Runs one pass at boot and then on an interval, so an app that stays open still collects. */
