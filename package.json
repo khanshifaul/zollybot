@@ -43,7 +43,7 @@
       "@paper-design/shaders": "0.0.82",
       "@cloudflare/workers-types": "5.20261120.1",
       "@fontsource-variable/inter": "5.3.0",
-      "@kobalte/core": "2.0.0-alpha.4",
+      "@kobalte/core": "2.0.0-alpha.5",
       "@khanshifaul/bloub": "0.7.1",
       "@openpanel/web": "1.4.4",
       "@solidjs/signals": "2.0.0-rc.23",
